@@ -52,6 +52,11 @@ import { STAGE_ORDER, ALL_STAGES, STAGE_LABELS, getAllowedNextStages, stageForDe
 import { routeForApplication } from "@/lib/serviceWorkflows";
 import { ClientServicesPanel, RoutePreview } from "@/components/ClientServicesPanel";
 import { ServiceRoadmap } from "@/components/ServiceRoadmap";
+import { CanadaVisaTracker } from "@/components/CanadaVisaTracker";
+import { VisaCountrySelect } from "@/components/VisaCountrySelect";
+import { VisaCountryAssignment } from "@/components/VisaCountryAssignment";
+import { isCanadaVisaApplication, isVisaService } from "@/lib/canadaVisaProgress";
+import type { CanadaVisaProgress } from "@/lib/canadaVisaProgress";
 import { ServiceWorkflowEditor } from "@/components/ServiceWorkflowEditor";
 import { CURRENCY_PRESETS, formatAmount } from "@/lib/currency";
 import { amountToWords } from "@/lib/numberToWords";
@@ -550,6 +555,7 @@ export default function Home() {
 
   const serviceTypeOptions = serviceTypes.map((s: any) => ({ value: String(s.id), label: s.name }));
   const serviceNameOptions = serviceTypes.map((s: any) => ({ value: s.name, label: s.name }));
+  const selectedNewAppService = serviceTypes.find((service) => String(service.id) === newAppServiceType);
 
   // Pipeline: archived applications are kept out of the service routes
   const activePipelineApps = applications.filter((a: any) => a.status !== "ARCHIVED");
@@ -990,6 +996,43 @@ export default function Home() {
     } finally {
       setStageDataSaving(false);
     }
+  };
+
+  const handleSaveCanadaVisaProgress = async (progress: CanadaVisaProgress) => {
+    if (!selectedApplication) throw new Error("No application is selected.");
+    const applicationId = selectedApplication.id;
+    const stageDataSource = stageDataForm ?? selectedApplication.stageData;
+    const currentStageData = stageDataSource && typeof stageDataSource === "object" ? stageDataSource : {};
+    const stageData = { ...currentStageData, canadaVisaProgress: progress };
+    const res = await fetch(`/api/applications/${applicationId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stageData }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to save Canada visa progress.");
+    setSelectedApplication((current: unknown) => {
+      if (typeof current !== "object" || current === null || !("id" in current) || current.id !== applicationId) {
+        return current;
+      }
+      return { ...current, stageData: data.application.stageData };
+    });
+    setStageDataForm(data.application.stageData);
+  };
+
+  const handleVisaCountryAssigned = (destinationCountry: string) => {
+    if (!selectedApplication) return;
+    setSelectedApplication((current: unknown) => {
+      if (typeof current !== "object" || current === null || !("id" in current) || current.id !== selectedApplication.id) {
+        return current;
+      }
+      return { ...current, destinationCountry };
+    });
+    setApplications((current) =>
+      current.map((application) =>
+        application.id === selectedApplication.id ? { ...application, destinationCountry } : application
+      )
+    );
   };
 
   const handleAddTracking = async (e: React.FormEvent) => {
@@ -2184,7 +2227,9 @@ export default function Home() {
                             </div>
                             <div>
                               <p className="text-xs font-bold text-foreground">{app.client?.firstName} {app.client?.lastName}</p>
-                              <p className="text-[10px] text-muted-foreground">{app.client?.fileNumber} · {app.serviceType} · {app.destinationCountry}</p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {app.client?.fileNumber} · {app.serviceType} · {app.destinationCountry || "Country not assigned"}
+                              </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -3214,7 +3259,12 @@ export default function Home() {
                         <label className="text-[11px] font-bold text-muted-foreground uppercase">Service Type *</label>
                         <Dropdown
                           value={newAppServiceType}
-                          onChange={setNewAppServiceType}
+                          onChange={(id) => {
+                            const currentCategory = selectedNewAppService?.category;
+                            const nextCategory = serviceTypes.find((service) => String(service.id) === id)?.category;
+                            if (currentCategory !== nextCategory) setNewAppDestination("");
+                            setNewAppServiceType(id);
+                          }}
                           options={serviceTypeOptions}
                           placeholder="Select a service..."
                         />
@@ -3228,15 +3278,29 @@ export default function Home() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
                         <div className="space-y-1">
-                          <label className="text-[11px] font-bold text-muted-foreground uppercase">Destination Country *</label>
-                          <input
-                            type="text"
-                            required
-                            value={newAppDestination}
-                            onChange={(e) => setNewAppDestination(e.target.value)}
-                            placeholder="United Kingdom"
-                            className="w-full bg-muted/20 border border-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-foreground"
-                          />
+                          <label className="text-[11px] font-bold text-muted-foreground uppercase">
+                            Destination Country{selectedNewAppService && isVisaService(selectedNewAppService.name, selectedNewAppService.category) ? "" : " *"}
+                          </label>
+                          {selectedNewAppService && isVisaService(selectedNewAppService.name, selectedNewAppService.category) ? (
+                            <VisaCountrySelect
+                              value={newAppDestination}
+                              onChange={setNewAppDestination}
+                              className="w-full bg-muted/20 border border-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-foreground"
+                              required={false}
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              required
+                              value={newAppDestination}
+                              onChange={(e) => setNewAppDestination(e.target.value)}
+                              placeholder="United Kingdom"
+                              className="w-full bg-muted/20 border border-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary text-foreground"
+                            />
+                          )}
+                          {selectedNewAppService && isVisaService(selectedNewAppService.name, selectedNewAppService.category) && (
+                            <p className="text-[10px] text-muted-foreground">You can assign this after starting the visa service.</p>
+                          )}
                         </div>
                         <div className="space-y-1">
                           <label className="text-[11px] font-bold text-muted-foreground uppercase">Travel Purpose *</label>
@@ -3366,7 +3430,7 @@ export default function Home() {
                             </div>
                           </td>
                           <td className="py-3.5 px-6 font-semibold text-foreground">{app.serviceType}</td>
-                          <td className="py-3.5 px-6 text-muted-foreground">{app.destinationCountry}</td>
+                          <td className="py-3.5 px-6 text-muted-foreground">{app.destinationCountry || "Country not assigned"}</td>
                           <td className="py-3.5 px-6">
                             <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary">
                               {app.currentStage.replace(/_/g, " ")}
@@ -3416,7 +3480,9 @@ export default function Home() {
                       {selectedApplication.client?.firstName} {selectedApplication.client?.lastName}
                     </h3>
                     <p className="text-sm font-mono text-primary font-bold mt-0.5">{selectedApplication.client?.fileNumber}</p>
-                    <p className="text-xs text-muted-foreground mt-1">Stage {selectedApplication.phase ?? 1}: {selectedApplication.serviceType} · {selectedApplication.destinationCountry}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Stage {selectedApplication.phase ?? 1}: {selectedApplication.serviceType} · {selectedApplication.destinationCountry || "Country not assigned"}
+                    </p>
                   </div>
                   <div className="flex flex-col items-end gap-2">
                     <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary">
@@ -3457,23 +3523,42 @@ export default function Home() {
               )}
 
               {/* Service Roadmap */}
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
-                <h4 className="font-bold text-sm text-foreground mb-4 flex items-center gap-2">
-                  <Workflow className="h-4 w-4 text-primary" /> {selectedApplication.serviceType} Roadmap
-                </h4>
-                {!selectedApplication.workflowRoute && (
-                  <p className="text-[11px] text-amber-700 bg-amber-500/10 rounded-lg px-3 py-2 mb-4">
-                    This application is on the old 15-stage route.{user?.role === "ADMIN" ? " To put it on one of the services, use \"Move to a service\" in the Services & Progress card on the client's profile." : ""}
-                  </p>
-                )}
-                <ServiceRoadmap
-                  route={routeForApplication(selectedApplication)}
-                  currentStage={selectedApplication.currentStage}
-                  status={selectedApplication.status}
-                  decisionStatus={selectedApplication.decisionStatus}
-                  history={currentRouteHistory(stageHistory.filter((h: any) => (h.phase ?? 1) === (selectedApplication.phase ?? 1)))}
+              {isVisaService(selectedApplication.serviceType, selectedApplication.serviceTypeRef?.category) &&
+              !selectedApplication.destinationCountry.trim() ? (
+                <VisaCountryAssignment
+                  key={selectedApplication.id}
+                  applicationId={selectedApplication.id}
+                  onAssigned={handleVisaCountryAssigned}
                 />
-              </div>
+              ) : isCanadaVisaApplication(
+                selectedApplication.serviceType,
+                selectedApplication.serviceTypeRef?.category,
+                selectedApplication.destinationCountry
+              ) ? (
+                <CanadaVisaTracker
+                  progress={selectedApplication.stageData?.canadaVisaProgress}
+                  editable={Boolean(user)}
+                  onSave={handleSaveCanadaVisaProgress}
+                />
+              ) : (
+                <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
+                  <h4 className="font-bold text-sm text-foreground mb-4 flex items-center gap-2">
+                    <Workflow className="h-4 w-4 text-primary" /> {selectedApplication.serviceType} Roadmap
+                  </h4>
+                  {!selectedApplication.workflowRoute && (
+                    <p className="text-[11px] text-amber-700 bg-amber-500/10 rounded-lg px-3 py-2 mb-4">
+                      This application is on the old 15-stage route.{user?.role === "ADMIN" ? " To put it on one of the services, use \"Move to a service\" in the Services & Progress card on the client's profile." : ""}
+                    </p>
+                  )}
+                  <ServiceRoadmap
+                    route={routeForApplication(selectedApplication)}
+                    currentStage={selectedApplication.currentStage}
+                    status={selectedApplication.status}
+                    decisionStatus={selectedApplication.decisionStatus}
+                    history={currentRouteHistory(stageHistory.filter((h: any) => (h.phase ?? 1) === (selectedApplication.phase ?? 1)))}
+                  />
+                </div>
+              )}
 
               {/* Application Details Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">

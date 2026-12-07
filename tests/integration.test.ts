@@ -269,6 +269,53 @@ describe("Application integration flow", () => {
     expect(data.workflowRoute.steps.map((s: any) => s.stage)).toEqual(["DOCUMENT_ACCEPTED", "DOCUMENT_REVIEWED", "APPLICATION_SUBMISSION"]);
   });
 
+  it("CREATE: allows a visa service to wait for a destination country", async () => {
+    loginAs(adminUser);
+    mockPrisma.client.findUnique.mockResolvedValue(clientFixture);
+    mockPrisma.serviceType.findFirst.mockResolvedValue({
+      id: 9,
+      name: "Visa Services",
+      category: "VISA",
+      isActive: true,
+      workflowSteps: [],
+    });
+    mockPrisma.application.create.mockResolvedValue(applicationFixture);
+    mockPrisma.applicationStageHistory.create.mockResolvedValue({ id: 1 });
+    mockPrisma.documentTemplate.findMany.mockResolvedValue([]);
+
+    const { POST } = await import("@/app/api/applications/route");
+    const res = await POST(new Request("http://localhost/api/applications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: 1, serviceTypeId: 9, travelPurpose: "Tourism" }),
+    }));
+
+    expect(res.status).toBe(201);
+    expect(mockPrisma.application.create.mock.calls[0][0].data.destinationCountry).toBe("");
+  });
+
+  it("CREATE: still requires a destination country for non-visa services", async () => {
+    loginAs(adminUser);
+    mockPrisma.client.findUnique.mockResolvedValue(clientFixture);
+    mockPrisma.serviceType.findFirst.mockResolvedValue({
+      id: 10,
+      name: "Consultation",
+      category: "CONSULTATION",
+      isActive: true,
+      workflowSteps: [],
+    });
+
+    const { POST } = await import("@/app/api/applications/route");
+    const res = await POST(new Request("http://localhost/api/applications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: 1, serviceTypeId: 10, travelPurpose: "Tourism" }),
+    }));
+
+    expect(res.status).toBe(400);
+    expect(mockPrisma.application.create).not.toHaveBeenCalled();
+  });
+
   it("CREATE: rejects a service that is no longer offered", async () => {
     loginAs(adminUser);
     mockPrisma.client.findUnique.mockResolvedValue(clientFixture);
@@ -336,6 +383,54 @@ describe("Application integration flow", () => {
 
     expect(res.status).toBe(200);
     expect(body.application.currentStage).toBe("INITIAL_CONSULTATION");
+  });
+
+  it("UPDATE: admin assigns a country to a visa application", async () => {
+    loginAs(adminUser);
+    mockPrisma.application.findUnique.mockResolvedValue({
+      ...applicationFixture,
+      serviceType: "Visa Services",
+      destinationCountry: "",
+      serviceTypeRef: { category: "VISA" },
+      client: { assignedStaffId: 2 },
+    });
+    mockPrisma.application.update.mockResolvedValue({ ...applicationFixture, destinationCountry: "Canada" });
+
+    const { PATCH } = await import("@/app/api/applications/[id]/route");
+    const res = await PATCH(
+      new Request("http://localhost/api/applications/100", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ destinationCountry: " Canada " }),
+      }),
+      { params: Promise.resolve({ id: "100" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.application.update.mock.calls[0][0].data.destinationCountry).toBe("Canada");
+  });
+
+  it("UPDATE: only visa applications accept a destination country assignment", async () => {
+    loginAs(adminUser);
+    mockPrisma.application.findUnique.mockResolvedValue({
+      ...applicationFixture,
+      serviceType: "Consultation",
+      serviceTypeRef: { category: "CONSULTATION" },
+      client: { assignedStaffId: 2 },
+    });
+
+    const { PATCH } = await import("@/app/api/applications/[id]/route");
+    const res = await PATCH(
+      new Request("http://localhost/api/applications/100", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ destinationCountry: "Canada" }),
+      }),
+      { params: Promise.resolve({ id: "100" }) }
+    );
+
+    expect(res.status).toBe(400);
+    expect(mockPrisma.application.update).not.toHaveBeenCalled();
   });
 
   it("STAGE MOVE: POST /api/applications/[id]/stage transitions the stage", async () => {
@@ -675,6 +770,127 @@ describe("Client portal", () => {
     // Dates are when each step was first reached in the current stage
     expect(Object.keys(app.stageReachedAt)).toEqual(["DOCUMENT_ACCEPTED", "APPLICATION_SUBMISSION"]);
     expect(app.stageReachedAt.APPLICATION_SUBMISSION).toBe(new Date("2026-09-02").toISOString());
+  });
+
+  it("holds country-specific visa tracking until a destination is assigned", async () => {
+    mockPrisma.client.findFirst.mockResolvedValue({
+      id: 1,
+      fileNumber: "WP-1",
+      firstName: "John",
+      lastName: "Doe",
+      email: "john@test.com",
+      phone: "1",
+      applications: [
+        {
+          id: 102,
+          serviceType: "Visa Services",
+          serviceTypeRef: { category: "VISA" },
+          workflowRoute: consultationRoute,
+          destinationCountry: "",
+          currentStage: "APPLICATION_SUBMISSION",
+          status: "IN_PROGRESS",
+          decisionStatus: null,
+          createdAt: new Date("2026-09-01"),
+          phase: 1,
+          stageData: null,
+          stageHistory: [],
+        },
+      ],
+    });
+
+    const { GET } = await import("@/app/api/client-portal/route");
+    const res = await GET(new Request("http://localhost/api/client-portal?q=WP-1"));
+    const body = await res.json();
+    const app = body.client.applications[0];
+
+    expect(res.status).toBe(200);
+    expect(app.isVisaService).toBe(true);
+    expect(app.destinationCountry).toBe("");
+    expect(app.canadaVisaProgress).toBeUndefined();
+  });
+
+  it("shows Canada visa milestones without exposing other stage data", async () => {
+    mockPrisma.client.findFirst.mockResolvedValue({
+      id: 1,
+      fileNumber: "WP-1",
+      firstName: "John",
+      lastName: "Doe",
+      email: "john@test.com",
+      phone: "1",
+      applications: [
+        {
+          id: 101,
+          serviceType: "Visa Services",
+          serviceTypeRef: { category: "VISA" },
+          workflowRoute: consultationRoute,
+          destinationCountry: "Canada",
+          currentStage: "APPLICATION_SUBMISSION",
+          status: "IN_PROGRESS",
+          decisionStatus: null,
+          createdAt: new Date("2026-09-01"),
+          phase: 1,
+          stageData: {
+            canadaVisaProgress: {
+              applicationSubmitted: { status: "COMPLETED", note: "New IRCC Profile Update" },
+              biometrics: { status: "REQUIRED", note: "" },
+            },
+            internalStaffNote: "private",
+          },
+          stageHistory: [],
+        },
+      ],
+    });
+
+    const { GET } = await import("@/app/api/client-portal/route");
+    const res = await GET(new Request("http://localhost/api/client-portal?q=WP-1"));
+    const body = await res.json();
+    const app = body.client.applications[0];
+
+    expect(res.status).toBe(200);
+    expect(app.canadaVisaProgress.applicationSubmitted).toEqual({
+      status: "COMPLETED",
+      note: "New IRCC Profile Update",
+    });
+    expect(app.canadaVisaProgress.biometrics.status).toBe("REQUIRED");
+    expect(app.canadaVisaProgress.medicalExam.status).toBe("PENDING");
+    expect(app.stageData).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain("internalStaffNote");
+    expect(JSON.stringify(body)).not.toContain("private");
+  });
+
+  it("uses the standard route for visa services outside Canada", async () => {
+    mockPrisma.client.findFirst.mockResolvedValue({
+      id: 1,
+      fileNumber: "WP-1",
+      firstName: "John",
+      lastName: "Doe",
+      email: "john@test.com",
+      phone: "1",
+      applications: [
+        {
+          id: 103,
+          serviceType: "Visa Services",
+          serviceTypeRef: { category: "VISA" },
+          workflowRoute: consultationRoute,
+          destinationCountry: "Australia",
+          currentStage: "APPLICATION_SUBMISSION",
+          status: "IN_PROGRESS",
+          decisionStatus: null,
+          createdAt: new Date("2026-09-01"),
+          phase: 1,
+          stageData: { canadaVisaProgress: { applicationSubmitted: { status: "COMPLETED" } } },
+          stageHistory: [],
+        },
+      ],
+    });
+
+    const { GET } = await import("@/app/api/client-portal/route");
+    const res = await GET(new Request("http://localhost/api/client-portal?q=WP-1"));
+    const body = await res.json();
+    const app = body.client.applications[0];
+
+    expect(app.isVisaService).toBe(true);
+    expect(app.canadaVisaProgress).toBeUndefined();
   });
 });
 

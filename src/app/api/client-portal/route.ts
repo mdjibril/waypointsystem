@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { routeForApplication } from "@/lib/serviceWorkflows";
 import { currentRouteHistory } from "@/lib/workflow";
+import {
+  isCanadaVisaApplication,
+  isVisaService,
+  normalizeCanadaVisaProgressFromStageData,
+} from "@/lib/canadaVisaProgress";
 
 // When each step was first reached, so later back-and-forth moves don't change the dates clients see
 function firstReachedDates(history: { toStage: string; createdAt: Date }[]): Record<string, Date> {
@@ -40,8 +45,10 @@ export async function GET(request: Request) {
           select: {
             id: true,
             serviceType: true,
+            serviceTypeRef: { select: { category: true } },
             workflowRoute: true,
             destinationCountry: true,
+            stageData: true,
             currentStage: true,
             status: true,
             decisionStatus: true,
@@ -70,11 +77,21 @@ export async function GET(request: Request) {
     return NextResponse.json({
       client: {
         ...client,
-        applications: client.applications.map(({ stageHistory, ...app }) => ({
-          ...app,
-          workflowRoute: routeForApplication(app),
-          stageReachedAt: firstReachedDates(currentRouteHistory(stageHistory.filter((h) => h.phase === app.phase))),
-        })),
+        applications: client.applications.map(({ stageHistory, stageData, serviceTypeRef, ...app }) => {
+          const visaService = isVisaService(app.serviceType, serviceTypeRef?.category);
+          const isCanadaVisa = isCanadaVisaApplication(
+            app.serviceType,
+            serviceTypeRef?.category,
+            app.destinationCountry
+          );
+          return {
+            ...app,
+            isVisaService: visaService,
+            ...(isCanadaVisa ? { canadaVisaProgress: normalizeCanadaVisaProgressFromStageData(stageData) } : {}),
+            workflowRoute: routeForApplication(app),
+            stageReachedAt: firstReachedDates(currentRouteHistory(stageHistory.filter((h) => h.phase === app.phase))),
+          };
+        }),
       },
     });
   } catch (error: any) {
