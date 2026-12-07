@@ -2,8 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, Globe, Plus, Route, X } from "lucide-react";
+import { CanadaVisaTracker } from "@/components/CanadaVisaTracker";
 import { ServiceRoadmap } from "@/components/ServiceRoadmap";
+import { VisaCountrySelect } from "@/components/VisaCountrySelect";
 import { EmptyState } from "@/components/ui";
+import { isCanadaVisaApplication, isVisaService } from "@/lib/canadaVisaProgress";
 import { WorkflowRoute, branchSteps, combinedOutcomeLabel, isTerminalStage, routeHasDecision, stageLabel } from "@/lib/workflow";
 import { WorkflowStage } from "@/types";
 
@@ -230,8 +233,15 @@ export function ClientServicesPanel({ clientId, canAddService, staffUsers, defau
     app.status === "COMPLETED" || isTerminalStage(app.currentStage as WorkflowStage, app.workflowRoute);
 
   const selectedType = serviceTypes.find((s) => s.id === serviceTypeId);
+  const visaService = selectedType ? isVisaService(selectedType.name, selectedType.category) : false;
   const nextType = serviceTypes.find((s) => s.id === nextServiceId);
   const switchType = serviceTypes.find((s) => s.id === switchServiceId);
+  const handleServiceTypeChange = (id: number) => {
+    const currentCategory = selectedType?.category;
+    const nextCategory = serviceTypes.find((s) => s.id === id)?.category;
+    if (currentCategory !== nextCategory) setDestination("");
+    setServiceTypeId(id);
+  };
 
   return (
     <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
@@ -258,12 +268,21 @@ export function ClientServicesPanel({ clientId, canAddService, staffUsers, defau
             </button>
           </div>
 
-          <ServicePicker services={serviceTypes} value={serviceTypeId} onChange={setServiceTypeId} />
+          <ServicePicker services={serviceTypes} value={serviceTypeId} onChange={handleServiceTypeChange} />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-muted-foreground uppercase">Destination Country *</label>
-              <input required value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="United Kingdom" className={inputClass} />
+              <label className="text-[11px] font-bold text-muted-foreground uppercase">
+                Destination Country{visaService ? "" : " *"}
+              </label>
+              {visaService ? (
+                <>
+                  <VisaCountrySelect value={destination} onChange={setDestination} className={inputClass} required={false} />
+                  <p className="text-[10px] text-muted-foreground">You can assign this after starting the visa service.</p>
+                </>
+              ) : (
+                <input required value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="United Kingdom" className={inputClass} />
+              )}
             </div>
             <div className="space-y-1">
               <label className="text-[11px] font-bold text-muted-foreground uppercase">Purpose *</label>
@@ -316,7 +335,7 @@ export function ClientServicesPanel({ clientId, canAddService, staffUsers, defau
                   <p className="text-[10px] font-bold uppercase tracking-wide text-primary">Stage {app.phase}</p>
                   <p className="text-sm font-bold text-foreground">{app.serviceType}</p>
                   <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                    <Globe className="h-3 w-3" /> {app.destinationCountry} · {app.travelPurpose}
+                    <Globe className="h-3 w-3" /> {app.destinationCountry || "Country not assigned"} · {app.travelPurpose}
                     {app.assignedStaff?.name ? ` · ${app.assignedStaff.name}` : ""}
                   </p>
                 </div>
@@ -333,13 +352,21 @@ export function ClientServicesPanel({ clientId, canAddService, staffUsers, defau
                 </div>
               </div>
 
-              <ServiceRoadmap
-                route={app.workflowRoute}
-                currentStage={app.currentStage}
-                status={app.status}
-                decisionStatus={app.decisionStatus}
-                history={app.stageHistory}
-              />
+              {isVisaService(app.serviceType, app.serviceTypeRef?.category) && !app.destinationCountry.trim() ? (
+                <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-4 text-center">
+                  <p className="text-xs font-semibold text-foreground">Assign a destination country to enable visa progress tracking.</p>
+                </div>
+              ) : isCanadaVisaApplication(app.serviceType, app.serviceTypeRef?.category, app.destinationCountry) ? (
+                <CanadaVisaTracker progress={app.stageData?.canadaVisaProgress} />
+              ) : (
+                <ServiceRoadmap
+                  route={app.workflowRoute}
+                  currentStage={app.currentStage}
+                  status={app.status}
+                  decisionStatus={app.decisionStatus}
+                  history={app.stageHistory}
+                />
+              )}
 
               {/* Old 15-stage applications can be moved onto a service's route */}
               {app.isLegacyRoute && (

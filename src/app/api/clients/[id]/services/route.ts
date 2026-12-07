@@ -37,6 +37,7 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       include: {
         assignedStaff: { select: { id: true, name: true } },
+        serviceTypeRef: { select: { category: true } },
         stageHistory: {
           orderBy: { createdAt: "asc" },
           select: { id: true, fromStage: true, toStage: true, phase: true, createdAt: true },

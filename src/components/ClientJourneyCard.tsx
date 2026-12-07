@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, Clock, XCircle } from "lucide-react";
+import { CanadaVisaTracker } from "@/components/CanadaVisaTracker";
+import type { CanadaVisaProgress } from "@/lib/canadaVisaProgress";
 import { WorkflowRoute, isTerminalStage, roadmapPath, stageLabel } from "@/lib/workflow";
 import { WorkflowStage } from "@/types";
 
@@ -16,6 +18,8 @@ export interface ClientJourneyApplication {
   createdAt: string;
   workflowRoute: WorkflowRoute;
   stageReachedAt: Record<string, string>;
+  isVisaService?: boolean;
+  canadaVisaProgress?: CanadaVisaProgress;
 }
 
 const formatDate = (d: string) =>
@@ -31,6 +35,8 @@ export function ClientJourneyCard({ app }: { app: ClientJourneyApplication }) {
   const currentIndex = steps.findIndex((s) => s.stage === app.currentStage);
   const finished = app.status === "COMPLETED" || (currentIndex >= 0 && isTerminalStage(app.currentStage as WorkflowStage, route));
   const denied = steps[currentIndex]?.branch === "REFUSED";
+  const countryUnassigned = Boolean(app.isVisaService && !app.destinationCountry?.trim());
+  const hasCanadaVisaTracker = Boolean(app.canadaVisaProgress);
   const doneCount = currentIndex < 0 ? 0 : finished ? currentIndex + 1 : currentIndex;
   const progress = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
   const currentLabel = stageLabel(app.currentStage, route);
@@ -52,10 +58,18 @@ export function ClientJourneyCard({ app }: { app: ClientJourneyApplication }) {
             )}
             <h3 className="font-bold text-foreground text-base">{app.serviceType}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {app.destinationCountry} · Applied {formatDate(app.createdAt)}
+              {app.destinationCountry || (app.isVisaService ? "Country not assigned" : "Destination not set")} · Applied {formatDate(app.createdAt)}
             </p>
           </div>
-          {denied ? (
+          {countryUnassigned ? (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-700 border border-amber-500/20">
+              <Clock className="h-3 w-3" /> Destination pending
+            </span>
+          ) : hasCanadaVisaTracker ? (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-primary/10 text-primary border border-primary/20">
+              <Clock className="h-3 w-3" /> Canada visa milestones
+            </span>
+          ) : denied ? (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-red-500/10 text-red-600 border border-red-500/20">
               <XCircle className="h-3 w-3" /> {currentLabel}
             </span>
@@ -70,88 +84,101 @@ export function ClientJourneyCard({ app }: { app: ClientJourneyApplication }) {
           )}
         </div>
 
-        <div className="mt-4">
-          <div className="flex justify-between text-[10px] font-bold text-muted-foreground mb-1.5">
-            <span>Overall Progress</span>
-            <span>{progress}%</span>
+        {!hasCanadaVisaTracker && !countryUnassigned && (
+          <div className="mt-4">
+            <div className="flex justify-between text-[10px] font-bold text-muted-foreground mb-1.5">
+              <span>Overall Progress</span>
+              <span>{progress}%</span>
+            </div>
+            <div className="h-2 w-full bg-muted/30 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-700 ${denied ? "bg-red-500" : finished ? "bg-green-500" : "bg-primary"}`}
+                style={{ width: `${progress}%` }}
+              />
+            </div>
           </div>
-          <div className="h-2 w-full bg-muted/30 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-700 ${denied ? "bg-red-500" : finished ? "bg-green-500" : "bg-primary"}`}
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Journey */}
       <div className="px-6 py-4">
-        <button
-          onClick={() => setOpen(!open)}
-          className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer mb-3"
-        >
-          {open ? "Hide" : "View"} Journey Progress
-          <ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
-
-        {open && (
-          <div>
-            {steps.map((step, idx) => {
-              const state = stateOf(idx);
-              const isLast = idx === steps.length - 1;
-              const isDenied = state !== "upcoming" && step.branch === "REFUSED";
-              const date = state !== "upcoming" ? app.stageReachedAt[step.stage] : undefined;
-              return (
-                <div key={step.stage} className="flex gap-3">
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`flex-shrink-0 h-6 w-6 rounded-full flex items-center justify-center mt-0.5 ${
-                        isDenied
-                          ? "bg-red-500 text-white"
-                          : state === "completed"
-                            ? "bg-green-500 text-white"
-                            : state === "current"
-                              ? "bg-primary text-primary-foreground ring-4 ring-primary/20"
-                              : "bg-muted/30 border-2 border-border text-muted-foreground/40"
-                      }`}
-                    >
-                      {isDenied ? (
-                        <XCircle className="h-3.5 w-3.5" />
-                      ) : state === "completed" ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      ) : state === "current" ? (
-                        <Clock className="h-3 w-3" />
-                      ) : (
-                        <Circle className="h-3 w-3" />
-                      )}
-                    </div>
-                    {!isLast && (
-                      <div className={`w-0.5 flex-1 min-h-[20px] my-0.5 ${state === "completed" ? "bg-green-500/40" : "bg-border/40"}`} />
-                    )}
-                  </div>
-
-                  <div className="pb-3">
-                    <p
-                      className={`text-xs font-semibold leading-tight mt-0.5 ${
-                        isDenied ? "text-red-600" : state === "completed" ? "text-foreground" : state === "current" ? "text-primary" : "text-muted-foreground/50"
-                      }`}
-                    >
-                      {step.label || stageLabel(step.stage, route)}
-                      {state === "current" && (
-                        <span className="ml-2 text-[10px] font-bold bg-primary/10 text-primary px-1.5 py-0.5 rounded-full">Current</span>
-                      )}
-                    </p>
-                    {date && <p className="text-[10px] text-muted-foreground mt-0.5">{formatDate(date)}</p>}
-                  </div>
-                </div>
-              );
-            })}
-            {denied && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Please contact your assigned staff member for guidance on next steps and available options.
-              </p>
-            )}
+        {hasCanadaVisaTracker ? (
+          <CanadaVisaTracker progress={app.canadaVisaProgress} />
+        ) : countryUnassigned ? (
+          <div className="rounded-xl border border-dashed border-border bg-muted/20 px-4 py-5 text-center">
+            <p className="text-xs font-semibold text-foreground">Visa tracking will appear once a destination country is assigned.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">Your team will update your application progress after confirming the destination.</p>
           </div>
+        ) : (
+          <>
+            <button
+              onClick={() => setOpen(!open)}
+              className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer mb-3"
+            >
+              {open ? "Hide" : "View"} Journey Progress
+              <ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+
+            {open && (
+              <div>
+                {steps.map((step, idx) => {
+                  const state = stateOf(idx);
+                  const isLast = idx === steps.length - 1;
+                  const isDenied = state !== "upcoming" && step.branch === "REFUSED";
+                  const date = state !== "upcoming" ? app.stageReachedAt[step.stage] : undefined;
+                  return (
+                    <div key={step.stage} className="flex gap-3">
+                      <div className="flex flex-col items-center">
+                        <div
+                          className={`flex-shrink-0 h-6 w-6 rounded-full flex items-center justify-center mt-0.5 ${
+                            isDenied
+                              ? "bg-red-500 text-white"
+                              : state === "completed"
+                                ? "bg-green-500 text-white"
+                                : state === "current"
+                                  ? "bg-primary text-primary-foreground ring-4 ring-primary/20"
+                                  : "bg-muted/30 border-2 border-border text-muted-foreground/40"
+                          }`}
+                        >
+                          {isDenied ? (
+                            <XCircle className="h-3.5 w-3.5" />
+                          ) : state === "completed" ? (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          ) : state === "current" ? (
+                            <Clock className="h-3 w-3" />
+                          ) : (
+                            <Circle className="h-3 w-3" />
+                          )}
+                        </div>
+                        {!isLast && (
+                          <div className={`w-0.5 flex-1 min-h-[20px] my-0.5 ${state === "completed" ? "bg-green-500/40" : "bg-border/40"}`} />
+                        )}
+                      </div>
+
+                      <div className="pb-3">
+                        <p
+                          className={`text-xs font-semibold leading-tight mt-0.5 ${
+                            isDenied ? "text-red-600" : state === "completed" ? "text-foreground" : state === "current" ? "text-primary" : "text-muted-foreground/50"
+                          }`}
+                        >
+                          {step.label || stageLabel(step.stage, route)}
+                          {state === "current" && (
+                            <span className="ml-2 text-[10px] font-bold bg-primary/10 text-primary px-1.5 py-0.5 rounded-full">Current</span>
+                          )}
+                        </p>
+                        {date && <p className="text-[10px] text-muted-foreground mt-0.5">{formatDate(date)}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+                {denied && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Please contact your assigned staff member for guidance on next steps and available options.
+                  </p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

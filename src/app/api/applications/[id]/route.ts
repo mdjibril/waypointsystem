@@ -4,6 +4,7 @@ import { getCurrentUserFromCookies } from "@/lib/auth";
 import { canAccessClient, isAdmin } from "@/lib/permissions";
 import { logActivity } from "@/lib/activityLog";
 import { routeForApplication } from "@/lib/serviceWorkflows";
+import { isVisaService } from "@/lib/canadaVisaProgress";
 import { isTerminalStage, stageLabel } from "@/lib/workflow";
 import { WorkflowStage } from "@/types";
 
@@ -29,6 +30,7 @@ export async function GET(
       include: {
         client: { select: { id: true, fileNumber: true, firstName: true, lastName: true, assignedStaffId: true } },
         assignedStaff: { select: { id: true, name: true, email: true } },
+        serviceTypeRef: { select: { category: true } },
       },
     });
 
@@ -74,6 +76,8 @@ export async function PATCH(
         id: true,
         clientId: true,
         serviceType: true,
+        serviceTypeRef: { select: { category: true } },
+        destinationCountry: true,
         currentStage: true,
         status: true,
         workflowRoute: true,
@@ -89,9 +93,18 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { stageData, archived } = await request.json();
-    const data: { stageData?: any; status?: string } = {};
+    const { stageData, archived, destinationCountry } = await request.json();
+    const data: { stageData?: any; status?: string; destinationCountry?: string } = {};
     if (stageData !== undefined) data.stageData = stageData;
+    if (destinationCountry !== undefined) {
+      if (!isVisaService(application.serviceType, application.serviceTypeRef?.category)) {
+        return NextResponse.json({ error: "Destination country can only be updated for visa services" }, { status: 400 });
+      }
+      if (typeof destinationCountry !== "string" || !destinationCountry.trim()) {
+        return NextResponse.json({ error: "Choose a destination country" }, { status: 400 });
+      }
+      data.destinationCountry = destinationCountry.trim();
+    }
 
     // Archiving hides a finished application from the pipeline; the status records it, so no schema change is needed.
     if (archived !== undefined) {
@@ -127,6 +140,16 @@ export async function PATCH(
         description: data.status === "ARCHIVED"
           ? `${application.serviceType} application archived at ${stageLabel(application.currentStage, routeForApplication(application))}`
           : `${application.serviceType} application restored from the archive`,
+        actorId: currentUser.id,
+      });
+    }
+    if (data.destinationCountry && data.destinationCountry !== application.destinationCountry) {
+      await logActivity({
+        clientId: application.clientId,
+        entityType: "APPLICATION",
+        entityId: application.id,
+        action: "APPLICATION_DESTINATION_ASSIGNED",
+        description: `Destination country for ${application.serviceType} was assigned to ${data.destinationCountry}`,
         actorId: currentUser.id,
       });
     }

@@ -73,9 +73,9 @@ export async function POST(request: Request) {
       assignedStaffId,
     } = await request.json();
 
-    if (!clientId || (!serviceTypeId && !serviceTypeName) || !destinationCountry || !travelPurpose) {
+    if (!clientId || (!serviceTypeId && !serviceTypeName) || !travelPurpose) {
       return NextResponse.json(
-        { error: "Client ID, service type, destination country, and travel purpose are required" },
+        { error: "Client ID, service type, and travel purpose are required" },
         { status: 400 }
       );
     }
@@ -102,6 +102,15 @@ export async function POST(request: Request) {
     }
 
     const serviceType: string = service?.name ?? serviceTypeName;
+    const assignedCountry = typeof destinationCountry === "string" ? destinationCountry.trim() : "";
+    const visaService = service?.category === "VISA" || serviceType.toLowerCase().includes("visa");
+    if (!assignedCountry && !visaService) {
+      return NextResponse.json(
+        { error: "A destination country is required for this service" },
+        { status: 400 }
+      );
+    }
+
     const route = service ? routeFromService(service) : defaultRouteForService(serviceType);
     const startStage = firstStage(route);
 
@@ -112,7 +121,7 @@ export async function POST(request: Request) {
         serviceTypeId: service?.id ?? null,
         workflowRoute: route as any,
         currentStage: startStage,
-        destinationCountry,
+        destinationCountry: assignedCountry,
         travelPurpose,
         expectedTravelDate: expectedTravelDate ? new Date(expectedTravelDate) : null,
         assignedStaffId: assignedStaffId ? Number(assignedStaffId) : null,
@@ -128,7 +137,9 @@ export async function POST(request: Request) {
       entityType: "APPLICATION",
       entityId: newApplication.id,
       action: "APPLICATION_CREATED",
-      description: `Application for ${newApplication.serviceType} to ${newApplication.destinationCountry} was created`,
+      description: assignedCountry
+        ? `Application for ${newApplication.serviceType} to ${assignedCountry} was created`
+        : `${newApplication.serviceType} application was created without a destination country`,
       actorId: currentUser.id,
     });
 
