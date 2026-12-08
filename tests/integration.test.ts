@@ -833,6 +833,8 @@ describe("Client portal", () => {
             canadaVisaProgress: {
               applicationSubmitted: { status: "COMPLETED", note: "New IRCC Profile Update" },
               biometrics: { status: "REQUIRED", note: "" },
+              medicalExam: { status: "PENDING", note: "" },
+              finalizeApplication: { status: "COMPLETED", note: "Passport stamped" },
             },
             internalStaffNote: "private",
           },
@@ -852,7 +854,13 @@ describe("Client portal", () => {
       note: "New IRCC Profile Update",
     });
     expect(app.canadaVisaProgress.biometrics.status).toBe("REQUIRED");
-    expect(app.canadaVisaProgress.medicalExam.status).toBe("PENDING");
+    expect(app.canadaVisaProgress.medicalExam.status).toBe("UPCOMING");
+    expect(app.canadaVisaProgress.passportStamped).toEqual({
+      status: "COMPLETED",
+      note: "Passport stamped",
+    });
+    expect(app.canadaVisaProgress.letterOfIntroduction).toBeUndefined();
+    expect(app.canadaVisaProgress.finalizeApplication).toBeUndefined();
     expect(app.stageData).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain("internalStaffNote");
     expect(JSON.stringify(body)).not.toContain("private");
