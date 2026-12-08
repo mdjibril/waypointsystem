@@ -3,12 +3,11 @@ export const CANADA_VISA_STEPS = [
   { id: "biometrics", label: "Biometrics" },
   { id: "medicalExam", label: "Medical Exam" },
   { id: "originalPassportRequest", label: "Original Passport Request" },
-  { id: "letterOfIntroduction", label: "Letter of Introduction" },
-  { id: "finalizeApplication", label: "Finalize Application" },
+  { id: "passportStamped", label: "Passport Stamped" },
 ] as const;
 
 export type CanadaVisaStepId = (typeof CANADA_VISA_STEPS)[number]["id"];
-export type CanadaVisaStepStatus = "COMPLETED" | "REQUIRED" | "PENDING";
+export type CanadaVisaStepStatus = "COMPLETED" | "REQUIRED" | "UPCOMING";
 
 export interface CanadaVisaProgressItem {
   status: CanadaVisaStepStatus;
@@ -17,7 +16,10 @@ export interface CanadaVisaProgressItem {
 
 export type CanadaVisaProgress = Record<CanadaVisaStepId, CanadaVisaProgressItem>;
 
-const STATUSES: CanadaVisaStepStatus[] = ["COMPLETED", "REQUIRED", "PENDING"];
+const STATUSES: CanadaVisaStepStatus[] = ["COMPLETED", "REQUIRED", "UPCOMING"];
+const LEGACY_STEP_IDS: Partial<Record<CanadaVisaStepId, string>> = {
+  passportStamped: "finalizeApplication",
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -28,10 +30,13 @@ export function normalizeCanadaVisaProgress(value: unknown): CanadaVisaProgress 
 
   return Object.fromEntries(
     CANADA_VISA_STEPS.map(({ id }) => {
-      const step = isRecord(source[id]) ? source[id] : {};
-      const status = STATUSES.includes(step.status as CanadaVisaStepStatus)
-        ? step.status as CanadaVisaStepStatus
-        : "PENDING";
+      const legacyId = LEGACY_STEP_IDS[id];
+      const stepValue = source[id] ?? (legacyId ? source[legacyId] : undefined);
+      const step = isRecord(stepValue) ? stepValue : {};
+      const rawStatus = step.status === "PENDING" ? "UPCOMING" : step.status;
+      const status = STATUSES.includes(rawStatus as CanadaVisaStepStatus)
+        ? rawStatus as CanadaVisaStepStatus
+        : "UPCOMING";
       const note = typeof step.note === "string" ? step.note.slice(0, 200) : "";
 
       return [id, { status, note }];
