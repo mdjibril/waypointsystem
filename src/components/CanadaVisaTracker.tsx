@@ -21,12 +21,14 @@ interface CanadaVisaTrackerProps {
 
 const STATUS_LABELS: Record<CanadaVisaStepStatus, string> = {
   COMPLETED: "Completed",
+  PENDING: "Pending",
   UPCOMING: "Upcoming",
 };
 
 const STATUS_STYLES: Record<CanadaVisaStepStatus, string> = {
   COMPLETED: "bg-green-500/10 text-green-700 border-green-500/20",
-  UPCOMING: "bg-amber-500/10 text-amber-700 border-amber-500/20",
+  PENDING: "bg-amber-500/10 text-amber-700 border-amber-500/20",
+  UPCOMING: "bg-sky-500/10 text-sky-700 border-sky-500/20",
 };
 
 const statusIcon = (status: CanadaVisaStepStatus) => {
@@ -109,7 +111,9 @@ export function CanadaVisaTracker({ progress, editable = false, onSave }: Canada
                 <span className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full ${
                   step.status === "COMPLETED"
                     ? "bg-green-500/10 text-green-700"
-                    : "bg-amber-500/10 text-amber-700"
+                    : step.status === "PENDING"
+                      ? "bg-amber-500/10 text-amber-700"
+                      : "bg-sky-500/10 text-sky-700"
                 }`}>
                   {statusIcon(step.status)}
                 </span>
@@ -122,7 +126,7 @@ export function CanadaVisaTracker({ progress, editable = false, onSave }: Canada
                       disabled={saving}
                       onChange={(event) => {
                         const status = event.target.value;
-                        if (status === "COMPLETED" || status === "UPCOMING") {
+                        if (status === "COMPLETED" || status === "PENDING" || status === "UPCOMING") {
                           updateStep(id, { status });
                         }
                       }}
