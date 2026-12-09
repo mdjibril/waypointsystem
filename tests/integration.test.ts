@@ -853,8 +853,9 @@ describe("Client portal", () => {
       status: "COMPLETED",
       note: "New IRCC Profile Update",
     });
-    expect(app.canadaVisaProgress.biometrics.status).toBe("UPCOMING");
-    expect(app.canadaVisaProgress.medicalExam.status).toBe("UPCOMING");
+    expect(app.canadaVisaProgress.biometrics.status).toBe("PENDING");
+    expect(app.canadaVisaProgress.medicalExam.status).toBe("PENDING");
+    expect(app.canadaVisaProgress.originalPassportRequest.status).toBe("UPCOMING");
     expect(app.canadaVisaProgress.passportStamped).toEqual({
       status: "COMPLETED",
       note: "Passport stamped",
