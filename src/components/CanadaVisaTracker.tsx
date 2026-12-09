@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Save } from "lucide-react";
+import { CheckCircle2, Clock, Save } from "lucide-react";
 import {
   CANADA_VISA_STEPS,
   normalizeCanadaVisaProgress,
@@ -21,19 +21,16 @@ interface CanadaVisaTrackerProps {
 
 const STATUS_LABELS: Record<CanadaVisaStepStatus, string> = {
   COMPLETED: "Completed",
-  REQUIRED: "Required",
   UPCOMING: "Upcoming",
 };
 
 const STATUS_STYLES: Record<CanadaVisaStepStatus, string> = {
   COMPLETED: "bg-green-500/10 text-green-700 border-green-500/20",
-  REQUIRED: "bg-red-500/10 text-red-700 border-red-500/20",
   UPCOMING: "bg-amber-500/10 text-amber-700 border-amber-500/20",
 };
 
 const statusIcon = (status: CanadaVisaStepStatus) => {
   if (status === "COMPLETED") return <CheckCircle2 className="h-6 w-6" />;
-  if (status === "REQUIRED") return <AlertTriangle className="h-6 w-6" />;
   return <Clock className="h-6 w-6" />;
 };
 
@@ -112,9 +109,7 @@ export function CanadaVisaTracker({ progress, editable = false, onSave }: Canada
                 <span className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full ${
                   step.status === "COMPLETED"
                     ? "bg-green-500/10 text-green-700"
-                    : step.status === "REQUIRED"
-                      ? "bg-red-500/10 text-red-700"
-                      : "bg-amber-500/10 text-amber-700"
+                    : "bg-amber-500/10 text-amber-700"
                 }`}>
                   {statusIcon(step.status)}
                 </span>
@@ -127,7 +122,7 @@ export function CanadaVisaTracker({ progress, editable = false, onSave }: Canada
                       disabled={saving}
                       onChange={(event) => {
                         const status = event.target.value;
-                        if (status === "COMPLETED" || status === "REQUIRED" || status === "UPCOMING") {
+                        if (status === "COMPLETED" || status === "UPCOMING") {
                           updateStep(id, { status });
                         }
                       }}

@@ -7,7 +7,7 @@ export const CANADA_VISA_STEPS = [
 ] as const;
 
 export type CanadaVisaStepId = (typeof CANADA_VISA_STEPS)[number]["id"];
-export type CanadaVisaStepStatus = "COMPLETED" | "REQUIRED" | "UPCOMING";
+export type CanadaVisaStepStatus = "COMPLETED" | "UPCOMING";
 
 export interface CanadaVisaProgressItem {
   status: CanadaVisaStepStatus;
@@ -16,7 +16,7 @@ export interface CanadaVisaProgressItem {
 
 export type CanadaVisaProgress = Record<CanadaVisaStepId, CanadaVisaProgressItem>;
 
-const STATUSES: CanadaVisaStepStatus[] = ["COMPLETED", "REQUIRED", "UPCOMING"];
+const STATUSES: CanadaVisaStepStatus[] = ["COMPLETED", "UPCOMING"];
 const LEGACY_STEP_IDS: Partial<Record<CanadaVisaStepId, string>> = {
   passportStamped: "finalizeApplication",
 };
@@ -33,7 +33,9 @@ export function normalizeCanadaVisaProgress(value: unknown): CanadaVisaProgress 
       const legacyId = LEGACY_STEP_IDS[id];
       const stepValue = source[id] ?? (legacyId ? source[legacyId] : undefined);
       const step = isRecord(stepValue) ? stepValue : {};
-      const rawStatus = step.status === "PENDING" ? "UPCOMING" : step.status;
+      const rawStatus = step.status === "PENDING" || step.status === "REQUIRED"
+        ? "UPCOMING"
+        : step.status;
       const status = STATUSES.includes(rawStatus as CanadaVisaStepStatus)
         ? rawStatus as CanadaVisaStepStatus
         : "UPCOMING";
