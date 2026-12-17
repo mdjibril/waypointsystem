@@ -246,9 +246,9 @@ async function generateWeeklyPDF(
   }
 
   function formatMoney(val?: string | number) {
-    if (val === undefined || val === null || val === "") return "₦0";
+    if (val === undefined || val === null || val === "") return "NGN 0";
     const num = typeof val === "number" ? val : parseFloat(String(val).replace(/[^0-9.]/g, "")) || 0;
-    return `₦${num.toLocaleString()}`;
+    return `NGN ${num.toLocaleString()}`;
   }
 
   function kpiScore(rating: any): string {
@@ -302,7 +302,7 @@ async function generateWeeklyPDF(
     ["Hotel Reservations", String(staffSummary.totalHotels)],
     ["Customer Calls", String(staffSummary.totalCalls)],
     ["New Leads", String(staffSummary.totalLeads)],
-    ["Revenue Collected (₦)", formatMoney(staffSummary.totalRevenue)],
+    ["Revenue Collected (NGN)", formatMoney(staffSummary.totalRevenue)],
   ];
   summaryItems.forEach(([label, value], i) => row(label, value, i % 2 === 0));
   y += 4;
@@ -310,19 +310,28 @@ async function generateWeeklyPDF(
   // ── DAILY BREAKDOWN ──────────────────────────────────────────────────────────
   sectionTitle("Daily Breakdown");
 
-  const colW = [22, 20, 78, 18, 18, 18];
+  const colW = [22, 22, 82, 16, 16, 20];
   const headers = ["Date", "Hours", "Tasks", "Clients", "Visas", "Revenue"];
-  const colX = [marginL, marginL+colW[0], marginL+colW[0]+colW[1], marginL+colW[0]+colW[1]+colW[2], marginL+colW[0]+colW[1]+colW[2]+colW[3], marginL+colW[0]+colW[1]+colW[2]+colW[3]+colW[4]];
-
-  // header row
-  doc.setFillColor(240, 240, 250);
-  doc.rect(marginL, y - 1, contentW, 7, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.setTextColor(60, 60, 60);
-  headers.forEach((h, i) => doc.text(h, colX[i] + 1, y + 4));
-  doc.setFont("helvetica", "normal");
-  y += 7;
+  const colX = colW.map((_, i) =>
+    marginL + colW.slice(0, i).reduce((total, width) => total + width, 0)
+  );
+  const drawDailyTableHeader = () => {
+    doc.setFillColor(240, 240, 250);
+    doc.rect(marginL, y - 1, contentW, 7, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(60, 60, 60);
+    headers.forEach((h, i) => doc.text(h, colX[i] + 1, y + 4));
+    doc.setFont("helvetica", "normal");
+    y += 7;
+  };
+  const startDailyContinuationPage = () => {
+    doc.addPage();
+    y = 14;
+    sectionTitle("Daily Breakdown (Continued)");
+    drawDailyTableHeader();
+  };
+  drawDailyTableHeader();
 
   if (weekReports.length === 0) {
     checkPage(8);
@@ -332,18 +341,29 @@ async function generateWeeklyPDF(
     y += 8;
   } else {
     weekReports.forEach((r, idx) => {
-      const tasks = (r.tasks || []).filter((t: any) => t.description);
-      const taskLines = tasks.length > 0 ? tasks.map((t: any) => `• ${t.description}`) : ["(None)"];
-      const lineH = 5;
-      const rowH = Math.max(7, taskLines.length * lineH + 3);
+      const tasks = (r.tasks || []).filter(
+        (task) => task.description?.trim() || task.clientRef?.trim()
+      );
+      const taskLines = tasks.flatMap((task) => {
+        const description = task.description?.trim() || "";
+        const clientRef = task.clientRef?.trim() || "";
+        const lines = description
+          ? doc.splitTextToSize(`• ${description}`, colW[2] - 4) as string[]
+          : [];
+        if (clientRef) {
+          lines.push(
+            ...doc.splitTextToSize(
+              `${description ? "  " : ""}Client / Reference: ${clientRef}`,
+              colW[2] - 4
+            ) as string[]
+          );
+        }
+        return lines;
+      });
+      if (taskLines.length === 0) taskLines.push("(None)");
 
-      checkPage(rowH + 2);
-
-      if (idx % 2 === 0) {
-        doc.setFillColor(252, 252, 252);
-        doc.rect(marginL, y - 1, contentW, rowH, "F");
-      }
-
+      const lineH = 4;
+      let lineIndex = 0;
       doc.setFontSize(7.5);
       doc.setTextColor(30, 30, 30);
 
@@ -351,19 +371,41 @@ async function generateWeeklyPDF(
       const hoursStr = r.reportingTime && r.closingTime ? `${r.reportingTime}–${r.closingTime}` : r.reportingTime || "—";
       const revenue = formatMoney(r.paymentsReceived);
 
-      doc.text(dateStr, colX[0] + 1, y + 4);
-      doc.text(hoursStr, colX[1] + 1, y + 4, { maxWidth: colW[1] - 2 });
-      taskLines.forEach((tl, ti) => {
-        doc.text(tl, colX[2] + 1, y + 4 + ti * lineH, { maxWidth: colW[2] - 2 });
-      });
-      doc.text(r.clientsAttended || "0", colX[3] + 1, y + 4);
-      doc.text(r.visaApplications || "0", colX[4] + 1, y + 4);
-      doc.text(revenue, colX[5] + 1, y + 4, { maxWidth: colW[5] - 2 });
+      while (lineIndex < taskLines.length) {
+        let availableHeight = pageH - 14 - y;
+        if (availableHeight < 20) {
+          startDailyContinuationPage();
+          availableHeight = pageH - 14 - y;
+        }
 
-      doc.setDrawColor(230, 230, 230);
-      doc.line(marginL, y + rowH - 1, marginL + contentW, y + rowH - 1);
+        const linesAvailable = Math.max(1, Math.floor((availableHeight - 3) / lineH));
+        const lines = taskLines.slice(lineIndex, lineIndex + linesAvailable);
+        const rowH = Math.max(7, lines.length * lineH + 3);
 
-      y += rowH;
+        if (idx % 2 === 0) {
+          doc.setFillColor(252, 252, 252);
+          doc.rect(marginL, y - 1, contentW, rowH, "F");
+        }
+
+        doc.setFontSize(7.5);
+        doc.setTextColor(30, 30, 30);
+        doc.text(dateStr, colX[0] + 1, y + 4);
+        if (lineIndex === 0) {
+          doc.text(hoursStr, colX[1] + 1, y + 4, { maxWidth: colW[1] - 2 });
+          doc.text(r.clientsAttended || "0", colX[3] + 1, y + 4);
+          doc.text(r.visaApplications || "0", colX[4] + 1, y + 4);
+          doc.text(revenue, colX[5] + 1, y + 4, { maxWidth: colW[5] - 2 });
+        }
+        lines.forEach((line, i) => {
+          doc.text(line, colX[2] + 1, y + 4 + i * lineH);
+        });
+
+        doc.setDrawColor(230, 230, 230);
+        doc.line(marginL, y + rowH - 1, marginL + contentW, y + rowH - 1);
+
+        y += rowH;
+        lineIndex += lines.length;
+      }
     });
   }
   y += 4;
